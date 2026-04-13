@@ -1,6 +1,5 @@
 package com.myAllVideoBrowser.ui.main.settings
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -9,8 +8,10 @@ import android.view.ViewGroup
 import android.widget.SeekBar
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.databinding.Observable
-import androidx.lifecycle.ViewModelProvider
+import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.myAllVideoBrowser.R
 import com.myAllVideoBrowser.databinding.FragmentSettingsBinding
 import com.myAllVideoBrowser.ui.main.base.BaseFragment
@@ -19,6 +20,7 @@ import com.myAllVideoBrowser.util.FileUtil
 import com.myAllVideoBrowser.util.IntentUtil
 import com.myAllVideoBrowser.util.SystemUtil
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 class SettingsFragment : BaseFragment() {
 
@@ -35,54 +37,20 @@ class SettingsFragment : BaseFragment() {
     @Inject
     lateinit var systemUtil: SystemUtil
 
-    @Inject
-    lateinit var mainActivity: MainActivity
-
-    @Inject
-    lateinit var viewModelFactory: ViewModelProvider.Factory
-
     private lateinit var dataBinding: FragmentSettingsBinding
-    private lateinit var settingsViewModel: SettingsViewModel
+    private val settingsViewModel: SettingsViewModel by activityViewModels {
+        (requireActivity() as MainActivity).viewModelFactory
+    }
 
     private var lastSavedRegularThreadsCount = -1
-
-    private val tresholdCallback = object : Observable.OnPropertyChangedCallback() {
-        @SuppressLint("SetTextI18n")
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            if (!isAdded) {
-                return
-            }
-            val currentTreshold = settingsViewModel.videoDetectionTreshold.get()
-            val readableSize = FileUtil.getFileSizeReadable(currentTreshold.toDouble())
-            dataBinding.adsTresholdText.text =
-                getString(R.string.ads_detection_treshold) + " $readableSize"
-        }
-    }
-
-    private val storageTypeCallback = object : Observable.OnPropertyChangedCallback() {
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            if (!isAdded) return
-            val newCheckId = when (settingsViewModel.storageType.get()) {
-                StorageType.SD -> R.id.option_sd_card
-                StorageType.HIDDEN -> R.id.option_hidden_folder
-                StorageType.HIDDEN_SD -> R.id.option_sd_app_folder
-                else -> -1
-            }
-            if (newCheckId != -1 && dataBinding.storageOptions.checkedRadioButtonId != newCheckId) {
-                dataBinding.storageOptions.check(newCheckId)
-            }
-        }
-    }
+    private var isRenderingState = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        settingsViewModel = mainActivity.settingsViewModel
         dataBinding = FragmentSettingsBinding.inflate(inflater, container, false)
-        dataBinding.viewModel = settingsViewModel
-        dataBinding.lifecycleOwner = viewLifecycleOwner
 
         return dataBinding.root
     }
@@ -92,8 +60,9 @@ class SettingsFragment : BaseFragment() {
 
         setupSeekBarListeners()
         setupRadioGroupListener()
-        setupTextUpdateCallbacks()
         handleUIEvents()
+        bindClicks()
+        collectUiState()
 
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
             parentFragmentManager.popBackStack()
@@ -104,12 +73,6 @@ class SettingsFragment : BaseFragment() {
 
     override fun onDestroyView() {
         settingsViewModel.stop()
-        tresholdCallback.let {
-            settingsViewModel.videoDetectionTreshold.removeOnPropertyChangedCallback(
-                it
-            )
-        }
-        storageTypeCallback.let { settingsViewModel.storageType.removeOnPropertyChangedCallback(it) }
         super.onDestroyView()
     }
 
@@ -117,7 +80,7 @@ class SettingsFragment : BaseFragment() {
         dataBinding.seekBarRegular.setOnSeekBarChangeListener(object :
             SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
+                if (fromUser && !isRenderingState) {
                     settingsViewModel.setRegularThreadsCount(progress)
 
                     if (lastSavedRegularThreadsCount == 1 && progress > 1) {
@@ -136,7 +99,7 @@ class SettingsFragment : BaseFragment() {
         dataBinding.seekBarM3u8.setOnSeekBarChangeListener(object :
             SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
+                if (fromUser && !isRenderingState) {
                     settingsViewModel.setM3u8ThreadsCount(progress)
                 }
             }
@@ -150,7 +113,7 @@ class SettingsFragment : BaseFragment() {
         dataBinding.seekBarAdsTreshold.setOnSeekBarChangeListener(object :
             SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
+                if (fromUser && !isRenderingState) {
                     settingsViewModel.setVideoDetectionTreshold(progress)
                 }
             }
@@ -163,27 +126,136 @@ class SettingsFragment : BaseFragment() {
     }
 
     private fun setupRadioGroupListener() {
-        storageTypeCallback.let { settingsViewModel.storageType.addOnPropertyChangedCallback(it) }
-        storageTypeCallback.onPropertyChanged(null, 0)
+        dataBinding.storageOptions.setOnCheckedChangeListener { _, checkedId ->
+            if (isRenderingState) return@setOnCheckedChangeListener
+            when (checkedId) {
+                R.id.option_sd_card -> settingsViewModel.setDownloadsFolderSdCard()
+                R.id.option_hidden_folder -> settingsViewModel.setDownloadsFolderHidden()
+                R.id.option_sd_app_folder -> settingsViewModel.setDownloadsFolderHiddenSdCard()
+            }
+        }
     }
 
     private fun handleUIEvents() {
-        settingsViewModel.clearCookiesEvent.observe(viewLifecycleOwner) {
-            systemUtil.clearCookies(context)
-        }
-        settingsViewModel.openVideoFolderEvent.observe(viewLifecycleOwner) {
-            intentUtil.openVideoFolder(context, fileUtil.folderDir.path)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                settingsViewModel.events.collect { event ->
+                    when (event) {
+                        SettingsEvent.ClearCookies -> systemUtil.clearCookies(context)
+                        SettingsEvent.OpenVideoFolder -> {
+                            intentUtil.openVideoFolder(context, fileUtil.folderDir.path)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private fun setupTextUpdateCallbacks() {
-        tresholdCallback.let {
-            settingsViewModel.videoDetectionTreshold.addOnPropertyChangedCallback(
-                it
-            )
+    private fun bindClicks() = with(dataBinding) {
+        layoutClearCookie.setOnClickListener { settingsViewModel.clearCookies() }
+
+        isAutoThemeCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsAutoTheme(isChecked)
+        }
+        lockOrientationCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsLockPortrait(isChecked)
+        }
+        drmEnabledCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsDrmEnabled(isChecked)
+        }
+        showVideoAlertCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) {
+                if (isChecked) settingsViewModel.setShowVideoAlertOn()
+                else settingsViewModel.setShowVideoAlertOff()
+            }
+        }
+        showVideoActionButtonCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) {
+                if (isChecked) settingsViewModel.setShowVideoActionButtonOn()
+                else settingsViewModel.setShowVideoActionButtonOff()
+            }
+        }
+        findVideosByUrl.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsFindVideoByUrl(isChecked)
+        }
+        isCheckEveryRequestOnMp4.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsCheckEveryRequestOnVideo(isChecked)
+        }
+        isCheckEveryRequestOnM3u8.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsCheckIfEveryUrlOnM3u8(isChecked)
+        }
+        isCheckEveryRequestOnAudio.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsCheckOnAudio(isChecked)
+        }
+        isForceStreamDetection.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setForceStreamDetection(isChecked)
+        }
+        isUseLegacyM3u8Detection.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setUseLegacyM3u8Detection(isChecked)
+        }
+        isForceStreamDownloading.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setForceStreamDownloading(isChecked)
+        }
+        isAlwaysRemuxRegularDownloads.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsRemuxOnlyRegularDownloads(isChecked)
+        }
+        isRemuxOnlyLiveRegularDownloads.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsRemuxOnlyLiveRegularDownloads(isChecked)
+        }
+        isInterruptIntreceptedResources.setOnCheckedChangeListener { _, isChecked ->
+            if (!isRenderingState) settingsViewModel.setIsInterruptInterceptedResources(isChecked)
+        }
+    }
+
+    private fun collectUiState() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                settingsViewModel.uiState.collect(::renderState)
+            }
+        }
+    }
+
+    private fun renderState(state: SettingsUiState) = with(dataBinding) {
+        isRenderingState = true
+
+        isAutoThemeCheckBox.isChecked = state.isAutoDarkMode
+        lockOrientationCheckBox.isChecked = state.isLockPortrait
+        drmEnabledCheckBox.isChecked = state.isDrmEnabled
+        showVideoAlertCheckBox.isChecked = state.isShowVideoAlert
+        showVideoActionButtonCheckBox.isChecked = state.isShowVideoActionButton
+        findVideosByUrl.isChecked = state.isFindVideoByUrl
+        isCheckEveryRequestOnMp4.isChecked = state.isCheckEveryRequestOnVideo
+        isCheckEveryRequestOnM3u8.isChecked = state.isCheckIfEveryRequestOnM3u8
+        isCheckEveryRequestOnAudio.isChecked = state.isCheckOnAudio
+        isForceStreamDetection.isChecked = state.isForceStreamDetection
+        isUseLegacyM3u8Detection.isChecked = state.isUseLegacyM3u8Detection
+        isForceStreamDownloading.isChecked = state.isForceStreamDownloading
+        isAlwaysRemuxRegularDownloads.isChecked = state.isAlwaysRemuxRegularDownloads
+        isRemuxOnlyLiveRegularDownloads.isChecked = state.isRemuxOnlyLiveRegularDownloads
+        isInterruptIntreceptedResources.isChecked = state.isInterruptInterceptedResources
+
+        seekBarRegular.progress = state.regularThreadsCount
+        seekBarM3u8.progress = state.m3u8ThreadsCount
+        seekBarAdsTreshold.progress = state.videoDetectionThreshold
+
+        regularThreadsCountText.text =
+            getString(R.string.regular_threads_count) + state.regularThreadsCount
+        m3u8ThreadsCountText.text =
+            getString(R.string.m3u8_threads_count) + state.m3u8ThreadsCount
+
+        val readableSize = FileUtil.getFileSizeReadable(state.videoDetectionThreshold.toDouble())
+        adsTresholdText.text = getString(R.string.ads_detection_treshold) + " $readableSize"
+
+        val checkedId = when (state.storageType) {
+            StorageType.SD -> R.id.option_sd_card
+            StorageType.HIDDEN -> R.id.option_hidden_folder
+            StorageType.HIDDEN_SD -> R.id.option_sd_app_folder
+        }
+        if (storageOptions.checkedRadioButtonId != checkedId) {
+            storageOptions.check(checkedId)
         }
 
-        tresholdCallback.onPropertyChanged(null, 0)
+        isRenderingState = false
     }
 
     private fun showDownloadWarningDialog(context: Context) {

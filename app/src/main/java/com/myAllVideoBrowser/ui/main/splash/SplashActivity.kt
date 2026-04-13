@@ -1,14 +1,13 @@
 package com.myAllVideoBrowser.ui.main.splash
 
 import android.annotation.SuppressLint
-import androidx.lifecycle.ViewModelProvider
 import android.content.Intent
-import androidx.databinding.DataBindingUtil
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
 //import com.allVideoDownloaderXmaster.OpenForTesting
-import com.myAllVideoBrowser.R
 import com.myAllVideoBrowser.databinding.ActivitySplashBinding
 import com.myAllVideoBrowser.ui.main.base.BaseActivity
 import com.myAllVideoBrowser.ui.main.home.MainActivity
@@ -21,17 +20,15 @@ class SplashActivity : BaseActivity() {
     @Inject
     lateinit var viewModelFactory: ViewModelProvider.Factory
 
-    private lateinit var splashViewModel: SplashViewModel
+    private val splashViewModel: SplashViewModel by viewModels { viewModelFactory }
 
     private lateinit var dataBinding: ActivitySplashBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        splashViewModel = ViewModelProvider(this, viewModelFactory)[SplashViewModel::class.java]
-
-        dataBinding = DataBindingUtil.setContentView(this, R.layout.activity_splash)
-        dataBinding.viewModel = splashViewModel
+        dataBinding = ActivitySplashBinding.inflate(layoutInflater)
+        setContentView(dataBinding.root)
 
         Handler(Looper.getMainLooper()).postDelayed({
             startActivity(Intent(this@SplashActivity, MainActivity::class.java))

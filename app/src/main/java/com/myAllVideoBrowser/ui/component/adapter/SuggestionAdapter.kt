@@ -1,7 +1,6 @@
 package com.myAllVideoBrowser.ui.component.adapter
 
 import android.content.Context
-import androidx.databinding.DataBindingUtil
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -46,13 +45,13 @@ class SuggestionAdapter(
             val inflater = LayoutInflater.from(viewGroup.context)
             ItemSuggestionBinding.inflate(inflater, viewGroup, false)
         } else {
-            DataBindingUtil.getBinding(view)!!
+            ItemSuggestionBinding.bind(view)
         }
 
         with(binding) {
-            this.suggestion = suggestions[position]
-            this.listener = suggestionListener
-            executePendingBindings()
+            val suggestion = suggestions[position]
+            tvSuggestion.text = suggestion.content
+            tvSuggestion.setOnClickListener { suggestionListener.onItemClicked(suggestion) }
         }
 
         return binding.root

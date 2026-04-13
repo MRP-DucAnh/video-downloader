@@ -1,18 +1,20 @@
 package com.myAllVideoBrowser.ui.main.settings
 
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.databinding.ObservableBoolean
-import androidx.databinding.ObservableField
-import androidx.databinding.ObservableInt
 import androidx.lifecycle.viewModelScope
 //import com.allVideoDownloaderXmaster.OpenForTesting
 import com.myAllVideoBrowser.ui.main.base.BaseViewModel
 import com.myAllVideoBrowser.util.FileUtil
 import com.myAllVideoBrowser.util.SharedPrefHelper
-import com.myAllVideoBrowser.util.SingleLiveEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -20,100 +22,147 @@ enum class StorageType {
     SD, HIDDEN, HIDDEN_SD
 }
 
+data class SettingsUiState(
+    val isDrmEnabled: Boolean = false,
+    val regularThreadsCount: Int = 1,
+    val m3u8ThreadsCount: Int = 4,
+    val videoDetectionThreshold: Int = 4 * 1024 * 1024,
+    val storageType: StorageType = StorageType.SD,
+    val isDesktopMode: Boolean = false,
+    val isDarkMode: Boolean = false,
+    val isAutoDarkMode: Boolean = true,
+    val isLockPortrait: Boolean = false,
+    val isCheckIfEveryRequestOnM3u8: Boolean = true,
+    val isCheckOnAudio: Boolean = true,
+    val isForceStreamDownloading: Boolean = false,
+    val isForceStreamDetection: Boolean = false,
+    val isAlwaysRemuxRegularDownloads: Boolean = false,
+    val isRemuxOnlyLiveRegularDownloads: Boolean = false,
+    val isInterruptInterceptedResources: Boolean = false,
+    val isUseLegacyM3u8Detection: Boolean = false,
+    val isShowVideoActionButton: Boolean = true,
+    val isShowVideoAlert: Boolean = true,
+    val isCheckEveryRequestOnVideo: Boolean = true,
+    val isFindVideoByUrl: Boolean = true,
+)
+
+sealed interface SettingsEvent {
+    data object ClearCookies : SettingsEvent
+    data object OpenVideoFolder : SettingsEvent
+}
+
 //@OpenForTesting
 class SettingsViewModel @Inject constructor(
     private val sharedPrefHelper: SharedPrefHelper,
 ) :
     BaseViewModel() {
-    val isDrmEnabled = ObservableBoolean(false)
-    val regularThreadsCount = ObservableInt(1)
-    val m3u8ThreadsCount = ObservableInt(4)
-    val videoDetectionTreshold = ObservableInt(4 * 1024 * 1024)
-    val storageType = ObservableField(StorageType.SD)
+    private val _uiState = MutableStateFlow(SettingsUiState())
+    val uiState = _uiState.asStateFlow()
 
-    val clearCookiesEvent = SingleLiveEvent<Void?>()
-    val openVideoFolderEvent = SingleLiveEvent<Void?>()
-    val isDesktopMode = ObservableBoolean(false)
-    val isDarkMode = ObservableBoolean(false)
-    val isAutoDarkMode = ObservableBoolean(true)
-    val isLockPortrait = ObservableBoolean(false)
-    val isCheckIfEveryRequestOnM3u8 = ObservableBoolean(true)
-    val isCheckOnAudio = ObservableBoolean(true)
-    val isForceStreamDownloading = ObservableBoolean(false)
-    val isForceStreamDetection = ObservableBoolean(false)
-    val isAlwaysRemuxRegularDownloads = ObservableBoolean(false)
-    val isRemuxOnlyLiveRegularDownloads = ObservableBoolean(false)
-    val isInterruptIntreceptedResources = ObservableBoolean(false)
-    val isUseLegacyM3u8Detection = ObservableBoolean(false)
-    private val isShowVideoActionButton = ObservableBoolean(true)
-    private val isShowVideoAlert = ObservableBoolean(true)
-    private val isCheckEveryRequestOnVideo = ObservableBoolean(true)
-    private val isFindVideoByUrl = ObservableBoolean(true)
+    private val _events = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
+    val events = _events.asSharedFlow()
+
+    private var isStarted = false
 
     override fun start() {
+        if (isStarted) return
+        isStarted = true
+
         viewModelScope.launch(Dispatchers.IO) {
-            // 2. INITIALIZE ITS VALUE FROM SHARED PREFERENCES
-            isUseLegacyM3u8Detection.set(sharedPrefHelper.getIsUseLegacyM3u8Detection())
-            isAlwaysRemuxRegularDownloads.set(sharedPrefHelper.getIsProcessDownloadFfmpeg())
-            isRemuxOnlyLiveRegularDownloads.set(sharedPrefHelper.getIsProcessOnlyLiveDownloadFfmpeg())
-            isForceStreamDownloading.set(sharedPrefHelper.getIsForceStreamDownload())
-            isForceStreamDetection.set(sharedPrefHelper.getIsForceStreamDetection())
-            isInterruptIntreceptedResources.set(sharedPrefHelper.getIsInterruptInterceptedResources())
-            isCheckIfEveryRequestOnM3u8.set(sharedPrefHelper.getIsCheckEveryOnM3u8())
-            isDesktopMode.set(sharedPrefHelper.getIsDesktop())
-            isShowVideoAlert.set(sharedPrefHelper.isShowVideoAlert())
-            isShowVideoActionButton.set(sharedPrefHelper.isShowActionButton())
-            isCheckEveryRequestOnVideo.set(sharedPrefHelper.isCheckEveryRequestOnVideo())
-            isFindVideoByUrl.set(sharedPrefHelper.isFindVideoByUrl())
-            isAutoDarkMode.set(sharedPrefHelper.isAutoTheme())
             val isDark = sharedPrefHelper.isDarkMode()
-            setDarkMode(isDark)
-            isDarkMode.set(isDark)
-            regularThreadsCount.set(sharedPrefHelper.getRegularDownloaderThreadCount())
-            m3u8ThreadsCount.set(sharedPrefHelper.getM3u8DownloaderThreadCount())
-            isCheckOnAudio.set(sharedPrefHelper.getIsCheckOnAudio())
-            videoDetectionTreshold.set(sharedPrefHelper.getVideoDetectionTreshold())
-            isLockPortrait.set(sharedPrefHelper.getIsLockPortrait())
-            isDrmEnabled.set(sharedPrefHelper.getIsDrmEnabled())
-            if (sharedPrefHelper.getIsExternalUse() && !sharedPrefHelper.getIsAppDirUse()) {
-                storageType.set(StorageType.SD)
-            } else if (sharedPrefHelper.getIsAppDirUse() && sharedPrefHelper.getIsExternalUse()) {
-                storageType.set(StorageType.HIDDEN_SD)
-            } else {
-                storageType.set(StorageType.HIDDEN)
+            val storageType = when {
+                sharedPrefHelper.getIsExternalUse() && !sharedPrefHelper.getIsAppDirUse() -> {
+                    StorageType.SD
+                }
+
+                sharedPrefHelper.getIsAppDirUse() && sharedPrefHelper.getIsExternalUse() -> {
+                    StorageType.HIDDEN_SD
+                }
+
+                else -> StorageType.HIDDEN
             }
+
+            _uiState.value = SettingsUiState(
+                isUseLegacyM3u8Detection = sharedPrefHelper.getIsUseLegacyM3u8Detection(),
+                isAlwaysRemuxRegularDownloads = sharedPrefHelper.getIsProcessDownloadFfmpeg(),
+                isRemuxOnlyLiveRegularDownloads = sharedPrefHelper.getIsProcessOnlyLiveDownloadFfmpeg(),
+                isForceStreamDownloading = sharedPrefHelper.getIsForceStreamDownload(),
+                isForceStreamDetection = sharedPrefHelper.getIsForceStreamDetection(),
+                isInterruptInterceptedResources = sharedPrefHelper.getIsInterruptInterceptedResources(),
+                isCheckIfEveryRequestOnM3u8 = sharedPrefHelper.getIsCheckEveryOnM3u8(),
+                isDesktopMode = sharedPrefHelper.getIsDesktop(),
+                isShowVideoAlert = sharedPrefHelper.isShowVideoAlert(),
+                isShowVideoActionButton = sharedPrefHelper.isShowActionButton(),
+                isCheckEveryRequestOnVideo = sharedPrefHelper.isCheckEveryRequestOnVideo(),
+                isFindVideoByUrl = sharedPrefHelper.isFindVideoByUrl(),
+                isAutoDarkMode = sharedPrefHelper.isAutoTheme(),
+                isDarkMode = isDark,
+                regularThreadsCount = sharedPrefHelper.getRegularDownloaderThreadCount(),
+                m3u8ThreadsCount = sharedPrefHelper.getM3u8DownloaderThreadCount(),
+                isCheckOnAudio = sharedPrefHelper.getIsCheckOnAudio(),
+                videoDetectionThreshold = sharedPrefHelper.getVideoDetectionTreshold(),
+                isLockPortrait = sharedPrefHelper.getIsLockPortrait(),
+                isDrmEnabled = sharedPrefHelper.getIsDrmEnabled(),
+                storageType = storageType,
+            )
+
+            applyDarkMode(isDark)
         }
     }
 
     override fun stop() {
     }
 
+    fun isDarkModeEnabled(): Boolean = uiState.value.isDarkMode
+
+    fun isAutoDarkModeEnabled(): Boolean = uiState.value.isAutoDarkMode
+
+    fun isDesktopModeEnabled(): Boolean = uiState.value.isDesktopMode
+
+    fun isLockPortraitEnabled(): Boolean = uiState.value.isLockPortrait
+
+    fun isDrmEnabled(): Boolean = uiState.value.isDrmEnabled
+
+    fun isCheckEveryRequestOnM3u8Enabled(): Boolean = uiState.value.isCheckIfEveryRequestOnM3u8
+
+    fun isCheckOnAudioEnabled(): Boolean = uiState.value.isCheckOnAudio
+
+    fun isCheckEveryRequestOnMp4VideoEnabled(): Boolean = uiState.value.isCheckEveryRequestOnVideo
+
+    fun isFindVideoByUrlEnabled(): Boolean = uiState.value.isFindVideoByUrl
+
+    fun shouldShowVideoAlert(): Boolean = uiState.value.isShowVideoAlert
+
+    fun getVideoButtonState(): Boolean = uiState.value.isShowVideoActionButton
+
+    fun getVideoAlertState(): Boolean = uiState.value.isShowVideoAlert
+
+    fun currentState(): SettingsUiState = uiState.value
+
     fun setIsDrmEnabled(isEnabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (isDrmEnabled.get() != isEnabled) {
-                isDrmEnabled.set(isEnabled)
-                sharedPrefHelper.setIsDrmEnabled(isEnabled)
-            }
+            updateState { copy(isDrmEnabled = isEnabled) }
+            sharedPrefHelper.setIsDrmEnabled(isEnabled)
         }
     }
 
     fun setUseLegacyM3u8Detection(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isUseLegacyM3u8Detection.set(isTurnedOn)
+            updateState { copy(isUseLegacyM3u8Detection = isTurnedOn) }
             sharedPrefHelper.setIsUseLegacyM3u8Detection(isTurnedOn)
         }
     }
 
     fun setIsRemuxOnlyLiveRegularDownloads(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isRemuxOnlyLiveRegularDownloads.set(isTurnedOn)
+            updateState { copy(isRemuxOnlyLiveRegularDownloads = isTurnedOn) }
             sharedPrefHelper.setIsProcessOnlyLiveDownloadFfmpeg(isTurnedOn)
         }
     }
 
     fun setIsRemuxOnlyRegularDownloads(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isAlwaysRemuxRegularDownloads.set(isTurnedOn)
+            updateState { copy(isAlwaysRemuxRegularDownloads = isTurnedOn) }
             sharedPrefHelper.setIsProcessDownloadFfmpeg(isTurnedOn)
         }
     }
@@ -121,69 +170,65 @@ class SettingsViewModel @Inject constructor(
 
     fun setForceStreamDownloading(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isForceStreamDownloading.set(isTurnedOn)
+            updateState { copy(isForceStreamDownloading = isTurnedOn) }
             sharedPrefHelper.setIsForceStreamDownload(isTurnedOn)
         }
     }
 
     fun setForceStreamDetection(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isForceStreamDetection.set(isTurnedOn)
+            updateState { copy(isForceStreamDetection = isTurnedOn) }
             sharedPrefHelper.setIsForceStreamDetection(isTurnedOn)
         }
     }
 
     fun setIsLockPortrait(isLock: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isLockPortrait.set(isLock)
+            updateState { copy(isLockPortrait = isLock) }
             sharedPrefHelper.setIsLockPortrait(isLock)
         }
     }
 
     fun clearCookies() {
-        clearCookiesEvent.call()
+        _events.tryEmit(SettingsEvent.ClearCookies)
     }
 
     fun setIsInterruptInterceptedResources(isTurnedOn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isInterruptIntreceptedResources.set(isTurnedOn)
+            updateState { copy(isInterruptInterceptedResources = isTurnedOn) }
             sharedPrefHelper.setIsInterruptInterceptedResources(isTurnedOn)
         }
     }
 
 
     fun openVideoFolder() {
-        openVideoFolderEvent.call()
-    }
-
-    fun getIsFindVideoByUrl(): ObservableBoolean {
-        return isFindVideoByUrl
+        _events.tryEmit(SettingsEvent.OpenVideoFolder)
     }
 
     fun setIsFindVideoByUrl(isFind: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isFindVideoByUrl.set(isFind)
+            updateState { copy(isFindVideoByUrl = isFind) }
             sharedPrefHelper.saveIsFindByUrl(isFind)
         }
     }
 
     fun setIsCheckIfEveryUrlOnM3u8(isCheck: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isCheckIfEveryRequestOnM3u8.set(isCheck)
+            updateState { copy(isCheckIfEveryRequestOnM3u8 = isCheck) }
             sharedPrefHelper.saveIsCheckEveryOnM3u8(isCheck)
         }
     }
 
     fun setIsCheckOnAudio(isCheck: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isCheckOnAudio.set(isCheck)
+            updateState { copy(isCheckOnAudio = isCheck) }
             sharedPrefHelper.saveIsCheckOnAudio(isCheck)
         }
     }
 
     fun setIsAutoTheme(isChecked: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isAutoDarkMode.set(isChecked)
+            updateState { copy(isAutoDarkMode = isChecked) }
             sharedPrefHelper.setIsAutoTheme(isChecked)
 
             val isDark = sharedPrefHelper.isDarkMode()
@@ -193,68 +238,51 @@ class SettingsViewModel @Inject constructor(
 
     fun setIsDarkMode(isDark: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isDarkMode.set(isDark)
+            updateState { copy(isDarkMode = isDark) }
             delay(300)
             sharedPrefHelper.setIsDarkMode(isDark)
-            setDarkMode(isDark)
+            applyDarkMode(isDark)
         }
-    }
-
-    fun getIsCheckEveryRequestOnMp4Video(): ObservableBoolean {
-        return isCheckEveryRequestOnVideo
     }
 
     fun setIsCheckEveryRequestOnVideo(isCheck: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isCheckEveryRequestOnVideo.set(isCheck)
+            updateState { copy(isCheckEveryRequestOnVideo = isCheck) }
             sharedPrefHelper.saveIsCheck(isCheck)
         }
     }
 
     fun setIsDesktopMode(isDesktop: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            isDesktopMode.set(isDesktop)
-
+            updateState { copy(isDesktopMode = isDesktop) }
             sharedPrefHelper.saveIsDesktop(isDesktop)
         }
     }
 
-    fun getVideoAlertState(): ObservableBoolean {
-        return isShowVideoAlert
-    }
-
-    fun getVideoButtonState(): ObservableBoolean {
-        return isShowVideoActionButton
-    }
-
     fun setShowVideoAlertOn() {
         viewModelScope.launch(Dispatchers.IO) {
-            isShowVideoAlert.set(true)
-
+            updateState { copy(isShowVideoAlert = true) }
             sharedPrefHelper.setIsShowVideoAlert(true)
         }
     }
 
     fun setShowVideoAlertOff() {
         viewModelScope.launch(Dispatchers.IO) {
-            isShowVideoAlert.set(false)
-
+            updateState { copy(isShowVideoAlert = false) }
             sharedPrefHelper.setIsShowVideoAlert(false)
         }
     }
 
     fun setShowVideoActionButtonOn() {
         viewModelScope.launch(Dispatchers.IO) {
-            isShowVideoActionButton.set(true)
-
+            updateState { copy(isShowVideoActionButton = true) }
             sharedPrefHelper.setIsShowActionButton(true)
         }
     }
 
     fun setShowVideoActionButtonOff() {
         viewModelScope.launch(Dispatchers.IO) {
-            isShowVideoActionButton.set(false)
-
+            updateState { copy(isShowVideoActionButton = false) }
             sharedPrefHelper.setIsShowActionButton(false)
         }
     }
@@ -265,20 +293,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun setDarkMode(isDark: Boolean) {
-        viewModelScope.launch {
-            if (isDark) {
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-            } else {
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-            }
-        }
-    }
-
     fun setM3u8ThreadsCount(progress: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             val finalCount = max(1, progress)
-            m3u8ThreadsCount.set(finalCount)
+            updateState { copy(m3u8ThreadsCount = finalCount) }
             sharedPrefHelper.setM3u8DownloaderThreadCount(finalCount)
         }
     }
@@ -286,7 +304,7 @@ class SettingsViewModel @Inject constructor(
     fun setRegularThreadsCount(progress: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             val finalCount = max(1, progress)
-            regularThreadsCount.set(finalCount)
+            updateState { copy(regularThreadsCount = finalCount) }
             sharedPrefHelper.setRegularDownloaderThreadCount(finalCount)
         }
     }
@@ -296,7 +314,7 @@ class SettingsViewModel @Inject constructor(
         FileUtil.IS_EXTERNAL_STORAGE_USE = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            storageType.set(StorageType.SD)
+            updateState { copy(storageType = StorageType.SD) }
             sharedPrefHelper.setIsExternalUse(true)
             sharedPrefHelper.setIsAppDirUse(false)
         }
@@ -307,7 +325,7 @@ class SettingsViewModel @Inject constructor(
         FileUtil.IS_EXTERNAL_STORAGE_USE = false
 
         viewModelScope.launch(Dispatchers.IO) {
-            storageType.set(StorageType.HIDDEN)
+            updateState { copy(storageType = StorageType.HIDDEN) }
             sharedPrefHelper.setIsExternalUse(false)
             sharedPrefHelper.setIsAppDirUse(true)
         }
@@ -318,7 +336,7 @@ class SettingsViewModel @Inject constructor(
         FileUtil.IS_EXTERNAL_STORAGE_USE = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            storageType.set(StorageType.HIDDEN_SD)
+            updateState { copy(storageType = StorageType.HIDDEN_SD) }
             sharedPrefHelper.setIsExternalUse(true)
             sharedPrefHelper.setIsAppDirUse(true)
         }
@@ -327,8 +345,24 @@ class SettingsViewModel @Inject constructor(
     fun setVideoDetectionTreshold(progress: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             val finalResult = max(0, progress)
-            videoDetectionTreshold.set(finalResult)
+            updateState { copy(videoDetectionThreshold = finalResult) }
             sharedPrefHelper.setVideoDetectionTreshold(finalResult)
+        }
+    }
+
+    private fun updateState(transform: SettingsUiState.() -> SettingsUiState) {
+        _uiState.update(transform)
+    }
+
+    private suspend fun applyDarkMode(isDark: Boolean) {
+        withContext(Dispatchers.Main) {
+            AppCompatDelegate.setDefaultNightMode(
+                if (isDark) {
+                    AppCompatDelegate.MODE_NIGHT_YES
+                } else {
+                    AppCompatDelegate.MODE_NIGHT_NO
+                }
+            )
         }
     }
 }

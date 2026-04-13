@@ -88,7 +88,7 @@ class GlobalVideoDetectionModel @Inject constructor(
                 }
                 lastVerifiedLink = urlToVerify
 
-                if (settingsModel.getIsFindVideoByUrl().get()) {
+                if (settingsModel.isFindVideoByUrlEnabled()) {
                     startVerifyProcess(resourceRequest, isM3u8 = false, isMpd = false)
                 }
             }
@@ -112,13 +112,13 @@ class GlobalVideoDetectionModel @Inject constructor(
                             resourceRequest,
                             isM3u8,
                             isMpd,
-                            settingsModel.isCheckOnAudio.get()
+                            settingsModel.isCheckOnAudioEnabled()
                         )
                     } else {
                         videoRepository.getVideoInfo(
                             resourceRequest,
                             false,
-                            settingsModel.isCheckOnAudio.get()
+                            settingsModel.isCheckOnAudioEnabled()
                         )
                     }
                 } catch (e: Throwable) {

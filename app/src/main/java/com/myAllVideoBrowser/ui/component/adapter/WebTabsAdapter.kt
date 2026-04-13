@@ -4,7 +4,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.databinding.DataBindingUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.myAllVideoBrowser.R
 import com.myAllVideoBrowser.databinding.ItemWebTabButtonBinding
@@ -24,56 +23,35 @@ class WebTabsAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(webTab: WebTab, webTabsListener: WebTabsListener) {
-            with(binding)
-            {
-                val context = this.root.context
+            with(binding) {
+                val context = root.context
+                root.setOnClickListener { webTabsListener.onSelectTabClicked(webTab) }
+                closeTab.setOnClickListener { webTabsListener.onCloseTabClicked(webTab) }
 
-                this.webTab = webTab
-                this.tabListener = webTabsListener
+                closeTab.visibility = if (webTab.isHome()) View.GONE else View.VISIBLE
+                faviconTab.setImageBitmap(webTab.getFavicon())
 
-                this.closeTab.visibility = if (webTab.isHome()) {
-                    View.GONE
-                } else {
-                    View.VISIBLE
-                }
                 if (webTab.getFavicon() == null && !webTab.isHome()) {
-                    val bm =
-                        AppCompatResources.getDrawable(
-                            context,
-                            R.drawable.public_24px
-                        )
-
-                    this.faviconTab.setImageDrawable(bm)
+                    faviconTab.setImageDrawable(
+                        AppCompatResources.getDrawable(context, R.drawable.public_24px)
+                    )
                 }
 
                 if (webTab.isHome()) {
-                    val bm =
-                        AppCompatResources.getDrawable(
-                            context,
-                            R.drawable.home_48px
-                        )
-
-                    this.faviconTab.setImageDrawable(bm)
+                    faviconTab.setImageDrawable(
+                        AppCompatResources.getDrawable(context, R.drawable.home_48px)
+                    )
+                    tabTitle.text = webTab.getTitle()
+                } else {
+                    tabTitle.text = if (webTab.getTitle().isEmpty()) webTab.getUrl() else webTab.getTitle()
                 }
-
-                if (!webTab.isHome()) {
-                    if (webTab.getTitle().isEmpty()) {
-                        this.tabTitle.text = webTab.getUrl()
-                    } else {
-                        this.tabTitle.text = webTab.getTitle()
-                    }
-                }
-
-                executePendingBindings()
             }
         }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WebTabsViewHolder {
-        val binding = DataBindingUtil.inflate<ItemWebTabButtonBinding>(
-            LayoutInflater.from(parent.context),
-            R.layout.item_web_tab_button, parent, false
-        )
+        val binding =
+            ItemWebTabButtonBinding.inflate(LayoutInflater.from(parent.context), parent, false)
 
         return WebTabsViewHolder(binding)
     }

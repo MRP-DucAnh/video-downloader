@@ -38,7 +38,7 @@ class CustomWebChromeClient(
             request.resources.any { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
 
         if (isDrmRequest) {
-            if (settingsViewModel.isDrmEnabled.get()) {
+            if (settingsViewModel.isDrmEnabled()) {
                 AppLogger.d("DRM: Granting permission based on existing setting.")
                 request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
                 return
@@ -49,7 +49,7 @@ class CustomWebChromeClient(
                     .setPositiveButton(R.string.allow) { _, _ ->
                         AppLogger.d("DRM: User granted permission via dialog.")
                         request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
-                        settingsViewModel.isDrmEnabled.set(true)
+                        settingsViewModel.setIsDrmEnabled(true)
                     }
                     .setNegativeButton(R.string.block) { _, _ ->
                         AppLogger.d("DRM: User denied permission via dialog.")
@@ -153,7 +153,7 @@ class CustomWebChromeClient(
             View.VISIBLE
         dataBinding.containerBrowser.visibility =
             View.VISIBLE
-        mainActivity.requestedOrientation = if (settingsViewModel.isLockPortrait.get()) {
+        mainActivity.requestedOrientation = if (settingsViewModel.isLockPortraitEnabled()) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

@@ -35,6 +35,7 @@ lifecycleCompiler = "2.10.0"
 lifecycleCommonJava8 = "2.10.0"
 lifecycleLivedata = "2.10.0"
 lifecycleViewmodel = "2.10.0"
+lifecycleRuntime = "2.10.0"
 
 # AndroidX Room
 room = "2.8.4"
@@ -133,6 +134,7 @@ lifecycleCompiler = { module = "androidx.lifecycle:lifecycle-compiler", version.
 lifecycleCommonJava8 = { module = "androidx.lifecycle:lifecycle-common-java8", version.ref = "lifecycleCommonJava8" }
 lifecycleLivedata = { module = "androidx.lifecycle:lifecycle-livedata-ktx", version.ref = "lifecycleLivedata" }
 lifecycleViewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx", version.ref = "lifecycleViewmodel" }
+lifecycleRuntime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycleRuntime" }
 
 # AndroidX Room
 roomRuntime = { module = "androidx.room:room-runtime", version.ref = "room" }
@@ -211,7 +213,7 @@ okhttp = ["okHttpRuntime", "okHttpLogging"]
 retrofit = ["retrofitRuntime", "retrofitGson", "retrofitRxjava3"]
 rxjava3 = ["rxjava3", "rxandroid3"]
 media3 = ["media3Exoplayer", "media3ExoplayerDash", "media3ExoplayerHls", "media3ExoplayerRtsp", "media3Ui", "media3Extractor", "media3Database", "media3Decoder", "media3Datasource", "media3Common", "media3DatasourceOkhttp"]
-lifecycle = ["lifecycleExtensions", "lifecycleCommonJava8", "lifecycleLivedata", "lifecycleViewmodel"]
+lifecycle = ["lifecycleExtensions", "lifecycleCommonJava8", "lifecycleLivedata", "lifecycleViewmodel", "lifecycleRuntime"]
 testing = ["junit", "mockitoCore", "mockitoAndroid", "mockitoKotlin", "espressoCore", "espressoIntents"]
 
 [plugins]

@@ -8,7 +8,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.databinding.DataBindingUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
@@ -29,9 +28,7 @@ class VideoAdapter(
 ) : RecyclerView.Adapter<VideoAdapter.VideoViewHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VideoViewHolder {
-        val binding = DataBindingUtil.inflate<ItemVideoBinding>(
-            LayoutInflater.from(parent.context), R.layout.item_video, parent, false
-        )
+        val binding = ItemVideoBinding.inflate(LayoutInflater.from(parent.context), parent, false)
 
         return VideoViewHolder(binding, fileUtil)
     }
@@ -50,17 +47,17 @@ class VideoAdapter(
                 MaterialColors.getColor(itemView.context, R.attr.colorSurfaceVariant, Color.YELLOW)
 
             with(binding) {
-                this.localVideo = localVideo
-                this.videoListener = videoListener
-                this.cardVideo.setCardBackgroundColor(color)
+                root.setOnClickListener { videoListener.onItemClicked(localVideo) }
+                moreButton.setOnClickListener { videoListener.onMenuClicked(it, localVideo) }
+                tvName.text = localVideo.name
+                tvSize.text = localVideo.size
+                cardVideo.setCardBackgroundColor(color)
                 Glide.with(this@VideoViewHolder.itemView.context).load(localVideo.uri).fitCenter()
                     .error(R.drawable.ic_video_24dp)
                     .placeholder(R.drawable.ic_video_24dp)
                     .diskCacheStrategy(DiskCacheStrategy.NONE)
                     .apply(RequestOptions().override(size.first / 8, size.second / 8))
-                    .into(this.ivThumbnail)
-
-                executePendingBindings()
+                    .into(ivThumbnail)
             }
         }
 

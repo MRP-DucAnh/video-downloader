@@ -230,7 +230,7 @@ open class VideoDetectionTabViewModel @Inject constructor(
             ) {
                 return
             }
-            if (settingsModel.getIsFindVideoByUrl().get()) {
+            if (settingsModel.isFindVideoByUrlEnabled()) {
                 startVerifyProcess(resourceRequest, isM3u8 = false, isMpd = false)
             }
         }
@@ -259,11 +259,11 @@ open class VideoDetectionTabViewModel @Inject constructor(
                     val isUseLegacyDetection = settingsModel.isUseLegacyM3u8Detection.get()
                     if (!isUseLegacyDetection && (isM3u8 || isMpd)) {
                         videoRepository.getVideoInfoBySuperXDetector(
-                            resourceRequest, isM3u8, isMpd, settingsModel.isCheckOnAudio.get()
+                            resourceRequest, isM3u8, isMpd, settingsModel.isCheckOnAudioEnabled()
                         )
                     } else {
                         videoRepository.getVideoInfo(
-                            resourceRequest, false, settingsModel.isCheckOnAudio.get()
+                            resourceRequest, false, settingsModel.isCheckOnAudioEnabled()
                         )
                     }
                 } catch (e: Throwable) {

@@ -13,7 +13,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -34,6 +38,7 @@ import com.myAllVideoBrowser.databinding.FragmentPlayerBinding
 import com.myAllVideoBrowser.ui.main.base.BaseFragment
 import com.myAllVideoBrowser.util.AppUtil
 import com.myAllVideoBrowser.util.proxy_utils.OkHttpProxyClient
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import javax.inject.Inject
@@ -59,7 +64,7 @@ class VideoPlayerFragment : BaseFragment() {
 
     private lateinit var player: ExoPlayer
 
-    private lateinit var videoPlayerViewModel: VideoPlayerViewModel
+    private val videoPlayerViewModel: VideoPlayerViewModel by viewModels { viewModelFactory }
 
     private lateinit var dataBinding: FragmentPlayerBinding
     private var isStretched = false
@@ -69,30 +74,27 @@ class VideoPlayerFragment : BaseFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        videoPlayerViewModel =
-            ViewModelProvider(this, viewModelFactory)[VideoPlayerViewModel::class.java]
         arguments?.getString(VIDEO_HEADERS)?.let { rawHeaders ->
             try {
                 val headers =
                     Json.parseToJsonElement(rawHeaders).jsonObject.mapValues { (_, value) ->
                         value.toString().removeSurrounding("\"")
                     }
-                videoPlayerViewModel.videoHeaders.set(headers)
+                videoPlayerViewModel.setVideoHeaders(headers)
             } catch (e: Exception) {
-                videoPlayerViewModel.videoHeaders.set(emptyMap())
+                videoPlayerViewModel.setVideoHeaders(emptyMap())
             }
         }
-        arguments?.getString(VIDEO_NAME)?.let { videoPlayerViewModel.videoName.set(it) }
+        arguments?.getString(VIDEO_NAME)?.let(videoPlayerViewModel::setVideoName)
 
         val iUrl = Uri.parse(arguments?.getString(VIDEO_URL))
 
         if (iUrl != null) {
-            videoPlayerViewModel.videoUrl.set(iUrl)
+            videoPlayerViewModel.setVideoUrl(iUrl)
         }
 
-        val url = videoPlayerViewModel.videoUrl.get() ?: Uri.EMPTY
-        // The "Cookie" header will be passed here, but OkHttp using CookieJar
-        val headers = videoPlayerViewModel.videoHeaders.get() ?: emptyMap()
+        val url = videoPlayerViewModel.videoUrl
+        val headers = videoPlayerViewModel.videoHeaders
 
         val mediaFactory = createMediaFactory(headers, url.toString().startsWith("http"))
 
@@ -104,8 +106,8 @@ class VideoPlayerFragment : BaseFragment() {
         dataBinding = FragmentPlayerBinding.inflate(inflater, container, false).apply {
             val currentBinding = this
 
-            currentBinding.viewModel = videoPlayerViewModel
             currentBinding.toolbar.setNavigationOnClickListener(navigationIconClickListener)
+            currentBinding.toolbar.title = videoPlayerViewModel.videoName
             currentBinding.videoView.player = player
             currentBinding.videoView.setShowBuffering(SHOW_BUFFERING_ALWAYS)
             currentBinding.videoView.setFullscreenButtonClickListener {
@@ -124,7 +126,7 @@ class VideoPlayerFragment : BaseFragment() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    if (videoPlayerViewModel.videoUrl.get().toString().startsWith("http")) {
+                    if (videoPlayerViewModel.videoUrl.toString().startsWith("http")) {
                         AlertDialog.Builder(requireContext())
                             .setTitle("Download Only")
                             .setMessage("This video supports only download.")
@@ -180,8 +182,12 @@ class VideoPlayerFragment : BaseFragment() {
     }
 
     private fun handlePlayerEvents() {
-        videoPlayerViewModel.stopPlayerEvent.observe(viewLifecycleOwner) {
-            player.stop()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                videoPlayerViewModel.stopPlayerEvent.collect {
+                    player.stop()
+                }
+            }
         }
     }
 

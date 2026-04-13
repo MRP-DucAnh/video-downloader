@@ -7,9 +7,10 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.databinding.Observable
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.myAllVideoBrowser.data.local.model.Suggestion
@@ -61,7 +62,7 @@ class BrowserHomeFragment : BaseWebTabFragment() {
 
     private lateinit var openPageIProvider: TabManagerProvider
 
-    private lateinit var homeViewModel: BrowserHomeViewModel
+    private val homeViewModel: BrowserHomeViewModel by viewModels { viewModelFactory }
 
     private lateinit var mainViewModel: MainViewModel
 
@@ -69,12 +70,31 @@ class BrowserHomeFragment : BaseWebTabFragment() {
 
     private lateinit var suggestionAdapter: SuggestionAdapter
 
+    private val suggestionsCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            suggestionAdapter.setData(homeViewModel.listSuggestions.get() ?: emptyList())
+        }
+    }
+
+    private val bookmarksCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            topPageAdapter.setData(mainViewModel.bookmarksList.get() ?: emptyList())
+        }
+    }
+
+    private val focusCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val isFocused = homeViewModel.isSearchInputFocused.get()
+            binding.homeEtSearch.isFocusable = isFocused
+            binding.homeEtSearch.isFocusableInTouchMode = isFocused
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
         mainViewModel = mainActivity.mainViewModel
-        homeViewModel = ViewModelProvider(this, viewModelFactory)[BrowserHomeViewModel::class.java]
         openPageIProvider = mainActivity.mainViewModel.browserServicesProvider!!
 
         topPageAdapter = TopPageAdapter(requireContext(), emptyList(), itemListener)
@@ -82,19 +102,17 @@ class BrowserHomeFragment : BaseWebTabFragment() {
 
         binding = FragmentBrowserHomeBinding.inflate(inflater, container, false).apply {
             buildWebTabMenu(this.browserHomeMenuButton, true)
-
-            this.viewModel = homeViewModel
-            this.mainVModel = mainViewModel
-            this.browserMenuListener = menuListener
-            this.topPagesGrid.adapter = topPageAdapter
+            topPagesGrid.adapter = topPageAdapter
+            browserHomeMenuButton.setOnClickListener { menuListener.onBrowserMenuClicked() }
 
             this.homeEtSearch.setAdapter(suggestionAdapter)
+            this.homeEtSearch.setOnClickListener { homeViewModel.changeSearchFocus(true) }
             this.homeEtSearch.addTextChangedListener(onInputHomeSearchChangeListener)
             this.homeEtSearch.imeOptions = EditorInfo.IME_ACTION_DONE
             this.homeEtSearch.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     this.homeEtSearch.clearFocus()
-                    viewModel?.viewModelScope?.launch {
+                    homeViewModel.viewModelScope.launch {
                         val inputText = (this@apply.homeEtSearch as EditText).text.toString()
                         this@apply.homeEtSearch.text.clear()
                         openNewTab(inputText)
@@ -103,13 +121,20 @@ class BrowserHomeFragment : BaseWebTabFragment() {
                 } else false
             }
             this.goButton.setOnClickListener {
-                viewModel?.viewModelScope?.launch {
+                homeViewModel.viewModelScope.launch {
                     val inputText = (this@apply.homeEtSearch as EditText).text.toString()
                     this@apply.homeEtSearch.text.clear()
                     openNewTab(inputText)
                 }
             }
         }
+
+        homeViewModel.listSuggestions.addOnPropertyChangedCallback(suggestionsCallback)
+        homeViewModel.isSearchInputFocused.addOnPropertyChangedCallback(focusCallback)
+        mainViewModel.bookmarksList.addOnPropertyChangedCallback(bookmarksCallback)
+        suggestionsCallback.onPropertyChanged(null, 0)
+        focusCallback.onPropertyChanged(null, 0)
+        bookmarksCallback.onPropertyChanged(null, 0)
 
         return binding.root
     }
@@ -139,6 +164,13 @@ class BrowserHomeFragment : BaseWebTabFragment() {
         super.onResume()
         val bookmarksList = mainViewModel.bookmarksList.get()?.toMutableList()
         mainViewModel.bookmarksList.set(bookmarksList)
+    }
+
+    override fun onDestroyView() {
+        homeViewModel.listSuggestions.removeOnPropertyChangedCallback(suggestionsCallback)
+        homeViewModel.isSearchInputFocused.removeOnPropertyChangedCallback(focusCallback)
+        mainViewModel.bookmarksList.removeOnPropertyChangedCallback(bookmarksCallback)
+        super.onDestroyView()
     }
 
     private val suggestionListener = object : SuggestionListener {

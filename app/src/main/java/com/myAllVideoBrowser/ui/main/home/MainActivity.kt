@@ -10,12 +10,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Window
+import androidx.activity.viewModels
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.databinding.DataBindingUtil
-import androidx.databinding.Observable
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewpager2.widget.ViewPager2
 import com.myAllVideoBrowser.DLApplication
 import com.myAllVideoBrowser.R
@@ -24,13 +26,12 @@ import com.myAllVideoBrowser.ui.component.adapter.MainAdapter
 import com.myAllVideoBrowser.ui.main.base.BaseActivity
 import com.myAllVideoBrowser.ui.main.proxies.ProxiesViewModel
 import com.myAllVideoBrowser.ui.main.settings.SettingsViewModel
-import com.myAllVideoBrowser.util.AppLogger
 import com.myAllVideoBrowser.util.SharedPrefHelper
 import com.myAllVideoBrowser.util.downloaders.youtubedl_downloader.YoutubeDlDownloaderWorker
 import com.myAllVideoBrowser.util.fragment.FragmentFactory
-import com.myAllVideoBrowser.util.proxy_utils.proxy_manager.ProxyManager
 import com.myAllVideoBrowser.util.scheduler.BaseSchedulers
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 //@OpenForTesting
 class MainActivity : BaseActivity() {
@@ -47,26 +48,15 @@ class MainActivity : BaseActivity() {
     @Inject
     lateinit var sharedPrefHelper: SharedPrefHelper
 
-    lateinit var mainViewModel: MainViewModel
+    val mainViewModel: MainViewModel by viewModels { viewModelFactory }
 
-    lateinit var proxiesViewModel: ProxiesViewModel
+    val proxiesViewModel: ProxiesViewModel by viewModels { viewModelFactory }
 
-    lateinit var settingsViewModel: SettingsViewModel
+    val settingsViewModel: SettingsViewModel by viewModels { viewModelFactory }
 
     private lateinit var dataBinding: ActivityMainBinding
 
     private lateinit var mainAdapter: MainAdapter
-
-    private val screenOrientationCallback = object : Observable.OnPropertyChangedCallback() {
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            val isLock = settingsViewModel.isLockPortrait.get()
-            requestedOrientation = if (isLock) {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -76,17 +66,16 @@ class MainActivity : BaseActivity() {
 
         (applicationContext as? DLApplication)?.startProxyService()
 
-        dataBinding = DataBindingUtil.setContentView(this, R.layout.activity_main)
-
-        mainViewModel = ViewModelProvider(this, viewModelFactory)[MainViewModel::class.java]
-        proxiesViewModel = ViewModelProvider(this, viewModelFactory)[ProxiesViewModel::class.java]
-        settingsViewModel = ViewModelProvider(this, viewModelFactory)[SettingsViewModel::class.java]
+        dataBinding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(dataBinding.root)
 
         mainAdapter = MainAdapter(supportFragmentManager, lifecycle, fragmentFactory)
 
         dataBinding.viewPager.isUserInputEnabled = false
         dataBinding.viewPager.adapter = mainAdapter
+        dataBinding.viewPager.offscreenPageLimit = 4
         dataBinding.viewPager.registerOnPageChangeCallback(onPageChangeListener)
+        dataBinding.bottomBar.selectedItemId = R.id.tab_browser
         dataBinding.bottomBar.setOnItemSelectedListener { menuItem ->
             val isBrowser = mainViewModel.currentItem.get() == 0
             var goingToBrowser = false
@@ -104,31 +93,22 @@ class MainActivity : BaseActivity() {
             if (isBrowser && goingToBrowser && mainViewModel.isBrowserCurrent.get()) {
                 mainViewModel.openNavDrawerEvent.call()
             }
-            return@setOnItemSelectedListener true
+            true
         }
-        dataBinding.viewModel = mainViewModel
 
         grantPermissions()
         proxiesViewModel.start()
         settingsViewModel.start()
         mainViewModel.start()
+        observeSettingsState()
 
         if (intent.action == Intent.ACTION_VIEW) {
-            val videoUrl = intent.dataString
-            if (videoUrl != null) {
-                mainViewModel.openedUrl.set(videoUrl)
-            }
+            intent.dataString?.let(mainViewModel.openedUrl::set)
         }
 
         if (intent.action == Intent.ACTION_SEND) {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (sharedText != null) {
-                mainViewModel.openedText.set(sharedText)
-            }
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.let(mainViewModel.openedText::set)
         }
-
-        handleScreenOrientationSettingChange()
-        handleScreenOrientationSettingsInit()
 
         onNewIntent(intent)
     }
@@ -161,11 +141,12 @@ class MainActivity : BaseActivity() {
                 }, 1000)
             }
         } else {
-            if (intent?.hasExtra(YoutubeDlDownloaderWorker.IS_FINISHED_DOWNLOAD_ACTION_KEY) == true) {
-                dataBinding.viewPager.currentItem = 1
-            } else {
-                dataBinding.viewPager.currentItem = 0
-            }
+            dataBinding.viewPager.currentItem =
+                if (intent?.hasExtra(YoutubeDlDownloaderWorker.IS_FINISHED_DOWNLOAD_ACTION_KEY) == true) {
+                    1
+                } else {
+                    0
+                }
         }
     }
 
@@ -178,9 +159,7 @@ class MainActivity : BaseActivity() {
             ) {
                 ActivityCompat.requestPermissions(
                     this,
-                    arrayOf(
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ),
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                     0
                 )
             }
@@ -196,7 +175,6 @@ class MainActivity : BaseActivity() {
 
         override fun onPageSelected(postion: Int) {
             if (postion == 0) {
-                // Если без этого, дровер отркрываетс когда не надо
                 Handler(Looper.getMainLooper()).postDelayed({
                     mainViewModel.isBrowserCurrent.set(true)
                 }, 1000)
@@ -204,37 +182,37 @@ class MainActivity : BaseActivity() {
                 mainViewModel.isBrowserCurrent.set(false)
             }
 
-            val childrenCount = dataBinding.fragmentContainerView.childCount
-            if (childrenCount > 0) {
+            if (dataBinding.fragmentContainerView.childCount > 0) {
                 supportFragmentManager.popBackStack()
             }
-            if (postion > 0) {
-                dataBinding.viewPager.isUserInputEnabled = true
-            } else {
-                dataBinding.viewPager.isUserInputEnabled = false
-            }
 
+            dataBinding.viewPager.isUserInputEnabled = postion > 0
             mainViewModel.currentItem.set(postion)
+            dataBinding.bottomBar.selectedItemId = when (postion) {
+                0 -> R.id.tab_browser
+                1 -> R.id.tab_progress
+                2 -> R.id.tab_video
+                else -> R.id.tab_settings
+            }
         }
     }
 
     override fun onDestroy() {
         mainViewModel.stop()
-        settingsViewModel.isLockPortrait.removeOnPropertyChangedCallback(screenOrientationCallback)
         super.onDestroy()
     }
 
-    private fun handleScreenOrientationSettingsInit() {
-        // INIT
-        requestedOrientation = if (settingsViewModel.isLockPortrait.get()) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun observeSettingsState() {
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                settingsViewModel.uiState.collect { state ->
+                    requestedOrientation = if (state.isLockPortrait) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
+            }
         }
-    }
-
-    private fun handleScreenOrientationSettingChange() {
-        // CHANGES HANDLING
-        settingsViewModel.isLockPortrait.addOnPropertyChangedCallback(screenOrientationCallback)
     }
 }

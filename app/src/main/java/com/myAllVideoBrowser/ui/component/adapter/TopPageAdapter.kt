@@ -7,12 +7,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.databinding.DataBindingUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.myAllVideoBrowser.R
 import com.myAllVideoBrowser.data.local.room.entity.PageInfo
 import com.myAllVideoBrowser.databinding.ItemTopPageBinding
-import com.myAllVideoBrowser.ui.main.home.browser.BrowserViewModel
 import com.myAllVideoBrowser.util.ContextUtils
 
 class TopPageAdapter(
@@ -25,14 +23,15 @@ class TopPageAdapter(
             val inflater = LayoutInflater.from(parent.context)
             ItemTopPageBinding.inflate(inflater, parent, false)
         } else {
-            DataBindingUtil.getBinding(view)
+            ItemTopPageBinding.bind(view)
         }
 
-        with(binding) {
-            this?.pageInfo = pageInfos[position]
-            this?.listener = itemListener
-            if (this?.pageInfo?.faviconBitmap() != null) {
-                this.imgIcon.setImageBitmap(pageInfo!!.faviconBitmap())
+        with(binding!!) {
+            val pageInfo = pageInfos[position]
+            root.setOnClickListener { itemListener.onItemClicked(pageInfo) }
+            tvName.text = pageInfo.getTitleFiltered()
+            if (pageInfo.faviconBitmap() != null) {
+                imgIcon.setImageBitmap(pageInfo.faviconBitmap())
             } else {
                 val drawable = AppCompatResources.getDrawable(
                     ContextUtils.getApplicationContext(), R.drawable.ic_browser
@@ -42,12 +41,11 @@ class TopPageAdapter(
                         R.color.color_gray_2
                     ), PorterDuff.Mode.MULTIPLY
                 )
-                this?.imgIcon?.setImageDrawable(drawable)
+                imgIcon.setImageDrawable(drawable)
             }
-            this?.executePendingBindings()
         }
 
-        return binding!!.root
+        return binding.root
     }
 
     // TODO bullshit

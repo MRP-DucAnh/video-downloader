@@ -8,7 +8,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.PopupMenu
-import androidx.lifecycle.Observer
+import androidx.databinding.Observable
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -38,7 +39,7 @@ class ProgressFragment : BaseFragment() {
     @Inject
     lateinit var mainActivity: MainActivity
 
-    private lateinit var progressViewModel: ProgressViewModel
+    private val progressViewModel: ProgressViewModel by viewModels { viewModelFactory }
 
     private lateinit var mainViewModel: MainViewModel
 
@@ -46,14 +47,21 @@ class ProgressFragment : BaseFragment() {
 
     private lateinit var progressAdapter: ProgressAdapter
 
+    private val progressInfosCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val items = progressViewModel.progressInfos.get() ?: emptyList()
+            progressAdapter.setData(items)
+            dataBinding.layoutEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
         mainViewModel = mainActivity.mainViewModel
-        progressViewModel = ViewModelProvider(this, viewModelFactory)[ProgressViewModel::class.java]
         progressAdapter = ProgressAdapter(emptyList(), progressListener)
 
-        val isDark = mainActivity.settingsViewModel.isDarkMode.get()
+        val isDark = mainActivity.settingsViewModel.isDarkModeEnabled()
         val color = if (isDark) {
             MaterialColors.getColor(requireContext(), R.attr.editTextColor, Color.YELLOW)
         } else {
@@ -63,14 +71,15 @@ class ProgressFragment : BaseFragment() {
         dataBinding = FragmentProgressBinding.inflate(inflater, container, false).apply {
             val managerL =
                 WrapContentLinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
-            this.mainViewModel = mainActivity.mainViewModel
-            this.viewModel = progressViewModel
             this.rvProgress.layoutManager = managerL
             this.rvProgress.adapter = progressAdapter
             if (color != null) {
                 this.ivEmptyIcon.setBackgroundColor(color)
             }
         }
+
+        progressViewModel.progressInfos.addOnPropertyChangedCallback(progressInfosCallback)
+        progressInfosCallback.onPropertyChanged(null, 0)
 
         return dataBinding.root
     }
@@ -82,6 +91,7 @@ class ProgressFragment : BaseFragment() {
     }
 
     override fun onDestroyView() {
+        progressViewModel.progressInfos.removeOnPropertyChangedCallback(progressInfosCallback)
         super.onDestroyView()
         progressViewModel.stop()
     }

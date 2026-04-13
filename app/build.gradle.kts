@@ -241,6 +241,7 @@ dependencies {
     implementation(libs.lifecycleCommonJava8)
     implementation(libs.lifecycleLivedata)
     implementation(libs.lifecycleViewmodel)
+    implementation(libs.lifecycleRuntime)
 
     // Room Database
     implementation(libs.roomRuntime)

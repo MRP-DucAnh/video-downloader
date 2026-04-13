@@ -26,6 +26,7 @@ import androidx.databinding.Observable
 import androidx.databinding.ObservableField
 import androidx.databinding.ObservableInt
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -142,19 +143,36 @@ class BrowserFragment : BaseFragment(), BrowserServicesProvider {
     @VisibleForTesting
     internal lateinit var dataBinding: FragmentBrowserBinding
 
-    private lateinit var browserViewModel: BrowserViewModel
+    private val browserViewModel: BrowserViewModel by viewModels { viewModelFactory }
 
     private lateinit var mainViewModel: MainViewModel
 
-    private lateinit var historyModel: HistoryViewModel
+    private val historyModel: HistoryViewModel by viewModels { viewModelFactory }
 
     private lateinit var settingsModel: SettingsViewModel
 
-    private lateinit var videoDetectionModel: GlobalVideoDetectionModel
+    private val videoDetectionModel: GlobalVideoDetectionModel by viewModels { viewModelFactory }
 
     private val compositeDisposable = CompositeDisposable()
 
     private var backPressedOnce = false
+
+    private val tabsCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val tabs = browserViewModel.tabs.get() ?: listOf(WebTab.HOME_TAB)
+            tabsAdapter.setRoutes(tabs)
+            drawerAdapter.setData(tabs)
+        }
+    }
+
+    private val currentTabCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val currentTab = browserViewModel.currentTab.get().coerceAtLeast(0)
+            if (dataBinding.viewPager.currentItem != currentTab) {
+                dataBinding.viewPager.currentItem = currentTab
+            }
+        }
+    }
 
     private val buttonStateCallback = object :
         Observable.OnPropertyChangedCallback() {
@@ -176,11 +194,11 @@ class BrowserFragment : BaseFragment(), BrowserServicesProvider {
         override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
 
-            val isM3u8Check = settingsModel.isCheckIfEveryRequestOnM3u8.get()
-            val isMp4Check = settingsModel.getIsCheckEveryRequestOnMp4Video().get()
-            val isCheckOnAudio = settingsModel.isCheckOnAudio.get()
+            val isM3u8Check = settingsModel.isCheckEveryRequestOnM3u8Enabled()
+            val isMp4Check = settingsModel.isCheckEveryRequestOnMp4VideoEnabled()
+            val isCheckOnAudio = settingsModel.isCheckOnAudioEnabled()
 
-            if (isM3u8Check || isMp4Check) {
+if (isM3u8Check || isMp4Check) {
                 val requestWithCookies = request.let { resourceRequest ->
                     try {
                         CookieUtils.webResourceRequestToOkHttpRequest(
@@ -294,11 +312,6 @@ class BrowserFragment : BaseFragment(), BrowserServicesProvider {
         swController.serviceWorkerWebSettings.allowContentAccess = true
 
         mainViewModel = mainActivity.mainViewModel
-        browserViewModel = ViewModelProvider(this, viewModelFactory)[BrowserViewModel::class.java]
-        historyModel = ViewModelProvider(this, viewModelFactory)[HistoryViewModel::class.java]
-        videoDetectionModel =
-            ViewModelProvider(this, viewModelFactory)[GlobalVideoDetectionModel::class.java]
-
         videoDetectionModel.settingsModel = mainActivity.settingsViewModel
         browserViewModel.settingsModel = mainActivity.settingsViewModel
         settingsModel = mainActivity.settingsViewModel
@@ -316,16 +329,19 @@ class BrowserFragment : BaseFragment(), BrowserServicesProvider {
         val color = getThemeBackgroundColor()
 
         dataBinding = FragmentBrowserBinding.inflate(inflater, container, false).apply {
-            this.viewPager.adapter = tabsAdapter
-            this.viewPager.setSwipeThreshold(500)
-            this.viewPager.setOnGoThroughListener(onGoThroughListener)
-            this.viewPager.isUserInputEnabled = false
-            this.tabsList.layoutManager = webTabsManagerLayout
-            this.tabsList.adapter = drawerAdapter
-            this.drawerLayoutContent.setBackgroundColor(color)
-
-            this.viewModel = browserViewModel
+            viewPager.adapter = tabsAdapter
+            viewPager.setSwipeThreshold(500)
+            viewPager.setOnGoThroughListener(onGoThroughListener)
+            viewPager.isUserInputEnabled = false
+            tabsList.layoutManager = webTabsManagerLayout
+            tabsList.adapter = drawerAdapter
+            drawerLayoutContent.setBackgroundColor(color)
         }
+
+        browserViewModel.tabs.addOnPropertyChangedCallback(tabsCallback)
+        browserViewModel.currentTab.addOnPropertyChangedCallback(currentTabCallback)
+        tabsCallback.onPropertyChanged(null, 0)
+        currentTabCallback.onPropertyChanged(null, 0)
 
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
             onBackPressed()
@@ -359,6 +375,8 @@ class BrowserFragment : BaseFragment(), BrowserServicesProvider {
 
     override fun onDestroyView() {
         videoDetectionModel.downloadButtonState.removeOnPropertyChangedCallback(buttonStateCallback)
+        browserViewModel.tabs.removeOnPropertyChangedCallback(tabsCallback)
+        browserViewModel.currentTab.removeOnPropertyChangedCallback(currentTabCallback)
         super.onDestroyView()
         browserViewModel.stop()
         videoDetectionModel.stop()

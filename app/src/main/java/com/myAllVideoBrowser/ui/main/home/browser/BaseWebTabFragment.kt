@@ -8,7 +8,9 @@ import androidx.core.app.ShareCompat
 import androidx.databinding.Observable
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.FragmentTransaction
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.myAllVideoBrowser.R
 import com.myAllVideoBrowser.ui.main.base.BaseFragment
 import com.myAllVideoBrowser.ui.main.bookmarks.BookmarksFragment
@@ -33,42 +35,7 @@ abstract class BaseWebTabFragment : BaseFragment() {
     lateinit var sharedPrefHelper: SharedPrefHelper
 
     private var popupMenu: PopupMenu? = null
-
-    private val darkModeCallback = object : Observable.OnPropertyChangedCallback() {
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            if (!isAdded) {
-                return
-            }
-            lifecycleScope.launch(Dispatchers.Main) {
-                popupMenu?.menu?.findItem(R.id.is_dark)?.isChecked =
-                    mainActivity.settingsViewModel.isDarkMode.get()
-            }
-        }
-    }
-
-    private val autoDarkModeCallback = object : Observable.OnPropertyChangedCallback() {
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            if (!isAdded) {
-                return
-            }
-            lifecycleScope.launch(Dispatchers.Main) {
-                popupMenu?.menu?.findItem(R.id.is_dark)?.isEnabled =
-                    !mainActivity.settingsViewModel.isAutoDarkMode.get()
-            }
-        }
-    }
-
-    private val desktopModeCallback = object : Observable.OnPropertyChangedCallback() {
-        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-            if (!isAdded) {
-                return
-            }
-            lifecycleScope.launch(Dispatchers.Main) {
-                popupMenu?.menu?.findItem(R.id.desktop_mode)?.isChecked =
-                    mainActivity.settingsViewModel.isDesktopMode.get()
-            }
-        }
-    }
+    private var isObservingSettingsMenuState = false
 
     private val proxyOnCallback = object : Observable.OnPropertyChangedCallback() {
         override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
@@ -87,9 +54,6 @@ abstract class BaseWebTabFragment : BaseFragment() {
         popupMenu?.dismiss()
         popupMenu = null
 
-        mainActivity.settingsViewModel.isDarkMode.removeOnPropertyChangedCallback(darkModeCallback)
-        mainActivity.settingsViewModel.isAutoDarkMode.removeOnPropertyChangedCallback(autoDarkModeCallback)
-        mainActivity.settingsViewModel.isDesktopMode.removeOnPropertyChangedCallback(desktopModeCallback)
         mainActivity.proxiesViewModel.isProxyOn.removeOnPropertyChangedCallback(proxyOnCallback)
 
         super.onDestroyView()
@@ -109,25 +73,23 @@ abstract class BaseWebTabFragment : BaseFragment() {
             val proxyItem = popupMenu!!.menu[7]
             val isProxyOn = mainActivity.proxiesViewModel.isProxyOn
             val isDarkModeItem = popupMenu!!.menu[8]
-            val isDark = mainActivity.settingsViewModel.isDarkMode.get()
+            val state = mainActivity.settingsViewModel.currentState()
+            val isDark = state.isDarkMode
             isDarkModeItem.isChecked = isDark
-            isDarkModeItem.isEnabled = !mainActivity.settingsViewModel.isAutoDarkMode.get()
+            isDarkModeItem.isEnabled = !state.isAutoDarkMode
 
-            desktopMenuItem.isChecked = mainActivity.settingsViewModel.isDesktopMode.get() == true
+            desktopMenuItem.isChecked = state.isDesktopMode
             proxyItem.isChecked = isProxyOn.get() == true
 
             popupMenu!!.setForceShowIcon(true)
-
-            mainActivity.settingsViewModel.isDarkMode.addOnPropertyChangedCallback(darkModeCallback)
-
-            mainActivity.settingsViewModel.isAutoDarkMode.addOnPropertyChangedCallback(autoDarkModeCallback)
-
-            mainActivity.settingsViewModel.isDesktopMode.addOnPropertyChangedCallback(desktopModeCallback)
 
             isProxyOn.addOnPropertyChangedCallback(proxyOnCallback)
 
             shareMenuItem.isVisible = !isHomeTab
             bookmarkMenuItem.isVisible = !isHomeTab
+            if (!isObservingSettingsMenuState) {
+                observeSettingsMenuState()
+            }
         }
     }
 
@@ -199,7 +161,9 @@ abstract class BaseWebTabFragment : BaseFragment() {
                 }
 
                 R.id.is_dark -> {
-                    mainActivity.settingsViewModel.setIsDarkMode(!mainActivity.settingsViewModel.isDarkMode.get())
+                    mainActivity.settingsViewModel.setIsDarkMode(
+                        !mainActivity.settingsViewModel.isDarkModeEnabled()
+                    )
                     true
                 }
 
@@ -302,6 +266,19 @@ abstract class BaseWebTabFragment : BaseFragment() {
             }
         } catch (e: ClassCastException) {
             AppLogger.d("Can't get the fragment manager with this")
+        }
+    }
+
+    private fun observeSettingsMenuState() {
+        isObservingSettingsMenuState = true
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                mainActivity.settingsViewModel.uiState.collect { state ->
+                    popupMenu?.menu?.findItem(R.id.is_dark)?.isChecked = state.isDarkMode
+                    popupMenu?.menu?.findItem(R.id.is_dark)?.isEnabled = !state.isAutoDarkMode
+                    popupMenu?.menu?.findItem(R.id.desktop_mode)?.isChecked = state.isDesktopMode
+                }
+            }
         }
     }
 }

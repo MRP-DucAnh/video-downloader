@@ -15,6 +15,8 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import androidx.core.view.get
+import androidx.databinding.Observable
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -65,17 +67,24 @@ class VideoFragment : BaseFragment() {
 
     private lateinit var dataBinding: FragmentVideoBinding
 
-    private lateinit var videoViewModel: VideoViewModel
+    private val videoViewModel: VideoViewModel by viewModels { viewModelFactory }
 
     private lateinit var videoAdapter: VideoAdapter
+
+    private val localVideosCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val items = videoViewModel.localVideos.get() ?: emptyList()
+            videoAdapter.setData(items)
+            dataBinding.layoutEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
-        videoViewModel = ViewModelProvider(this, viewModelFactory)[VideoViewModel::class.java]
         videoAdapter = VideoAdapter(emptyList(), videoListener, fileUtil)
 
-        val isDark = mainActivity.settingsViewModel.isDarkMode.get()
+        val isDark = mainActivity.settingsViewModel.isDarkModeEnabled()
         val color = if (isDark) {
             MaterialColors.getColor(requireContext(), R.attr.editTextColor, Color.YELLOW)
         } else {
@@ -86,14 +95,15 @@ class VideoFragment : BaseFragment() {
             val managerL =
                 WrapContentLinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
 
-            this.viewModel = videoViewModel
-            this.mainViewModel = mainActivity.mainViewModel
             this.rvVideo.layoutManager = managerL
             this.rvVideo.adapter = videoAdapter
             if (color != null) {
                 this.ivEmptyIcon.setBackgroundColor(color)
             }
         }
+
+        videoViewModel.localVideos.addOnPropertyChangedCallback(localVideosCallback)
+        localVideosCallback.onPropertyChanged(null, 0)
 
         videoViewModel.shareEvent.observe(viewLifecycleOwner) { uri ->
             intentUtil.shareVideo(requireContext(), uri)
@@ -107,6 +117,11 @@ class VideoFragment : BaseFragment() {
         videoViewModel.start()
         handleUIEvents()
         handleIfStartedFromNotification()
+    }
+
+    override fun onDestroyView() {
+        videoViewModel.localVideos.removeOnPropertyChangedCallback(localVideosCallback)
+        super.onDestroyView()
     }
 
     private fun handleUIEvents() {

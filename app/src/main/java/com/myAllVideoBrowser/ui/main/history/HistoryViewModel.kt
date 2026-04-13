@@ -1,29 +1,30 @@
 package com.myAllVideoBrowser.ui.main.history
 
-import androidx.databinding.ObservableField
 import androidx.lifecycle.viewModelScope
 import com.myAllVideoBrowser.data.local.room.entity.HistoryItem
 import com.myAllVideoBrowser.data.repository.HistoryRepository
 import com.myAllVideoBrowser.ui.main.base.BaseViewModel
-import com.myAllVideoBrowser.util.scheduler.BaseSchedulers
-import io.reactivex.rxjava3.disposables.CompositeDisposable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import javax.inject.Inject
 
+data class HistoryUiState(
+    val historyItems: List<HistoryItem> = emptyList(),
+    val searchHistoryItems: List<HistoryItem> = emptyList(),
+    val searchQuery: String = "",
+    val isLoadingHistory: Boolean = true,
+)
+
 class HistoryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
 ) :
     BaseViewModel() {
-
-    var historyItems = ObservableField<List<HistoryItem>>(emptyList())
-
-    var searchHistoryItems = ObservableField<List<HistoryItem>>(emptyList())
-
-    val searchQuery = ObservableField("")
-
-    val isLoadingHistory = ObservableField(true)
+    private val _uiState = MutableStateFlow(HistoryUiState())
+    val uiState = _uiState.asStateFlow()
 
     val executorSingleHistory = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
@@ -39,12 +40,17 @@ class HistoryViewModel @Inject constructor(
     }
 
     private fun fetchAllHistory() {
-        isLoadingHistory.set(true)
+        updateState { copy(isLoadingHistory = true) }
 
         viewModelScope.launch(additionalExecutor) {
             val history = historyRepository.getAllHistory().blockingFirst()
-            historyItems.set(history)
-            isLoadingHistory.set(false)
+            updateState {
+                copy(
+                    historyItems = history,
+                    searchHistoryItems = filterHistory(history, searchQuery),
+                    isLoadingHistory = false
+                )
+            }
         }
     }
 
@@ -61,8 +67,13 @@ class HistoryViewModel @Inject constructor(
     fun deleteHistory(historyItem: HistoryItem) {
         viewModelScope.launch(historyExecutor) {
             try {
-                val newItems = historyItems.get()?.filter { it.id != historyItem.id }
-                historyItems.set(newItems)
+                val newItems = uiState.value.historyItems.filter { it.id != historyItem.id }
+                updateState {
+                    copy(
+                        historyItems = newItems,
+                        searchHistoryItems = filterHistory(newItems, searchQuery)
+                    )
+                }
                 historyRepository.deleteHistory(historyItem)
             } catch (e: Throwable) {
                 e.printStackTrace()
@@ -71,23 +82,36 @@ class HistoryViewModel @Inject constructor(
     }
 
     fun queryHistory(query: String) {
-        if (query.isEmpty()) {
-            searchHistoryItems.set(emptyList())
-        }
-        if (query.isNotEmpty()) {
-            val filtered = historyItems.get()
-                ?.filter { it.url.contains(query) || it.title?.contains(query) ?: false }
-            searchHistoryItems.set(filtered ?: emptyList())
+        val normalizedQuery = query.trim()
+        val items = uiState.value.historyItems
+        updateState {
+            copy(
+                searchQuery = query,
+                searchHistoryItems = filterHistory(items, normalizedQuery)
+            )
         }
     }
 
     fun clearHistory() {
         viewModelScope.launch(historyExecutor) {
-            isLoadingHistory.set(true)
+            updateState { copy(isLoadingHistory = true) }
             historyRepository.deleteAllHistory()
-            historyItems.set(emptyList())
-            searchHistoryItems.set(emptyList())
-            isLoadingHistory.set(false)
+            updateState {
+                copy(
+                    historyItems = emptyList(),
+                    searchHistoryItems = emptyList(),
+                    isLoadingHistory = false
+                )
+            }
         }
+    }
+
+    private fun filterHistory(items: List<HistoryItem>, query: String): List<HistoryItem> {
+        if (query.isEmpty()) return emptyList()
+        return items.filter { it.url.contains(query) || it.title?.contains(query) == true }
+    }
+
+    private fun updateState(transform: HistoryUiState.() -> HistoryUiState) {
+        _uiState.update(transform)
     }
 }

@@ -3,7 +3,6 @@ package com.myAllVideoBrowser.ui.component.adapter
 import android.content.Context
 import android.graphics.Color
 import android.util.DisplayMetrics
-import androidx.databinding.DataBindingUtil
 import androidx.recyclerview.widget.RecyclerView
 import android.view.LayoutInflater
 import android.view.View
@@ -23,9 +22,8 @@ class ProgressAdapter(
 ) : RecyclerView.Adapter<ProgressAdapter.ProgressViewHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ProgressViewHolder {
-        val binding = DataBindingUtil.inflate<ItemProgressBinding>(
-            LayoutInflater.from(parent.context), R.layout.item_progress, parent, false
-        )
+        val binding =
+            ItemProgressBinding.inflate(LayoutInflater.from(parent.context), parent, false)
 
         return ProgressViewHolder(binding)
     }
@@ -47,21 +45,25 @@ class ProgressAdapter(
 
             with(binding)
             {
-                this.cardProgress.setCardBackgroundColor(color)
-
-                this.progressInfo = progressInfo
-                this.progressListener = progressListener
-                this.downloadId = progressInfo.downloadId
-                this.isRegular = progressInfo.videoInfo.isRegularDownload
+                cardProgress.setCardBackgroundColor(color)
+                tvTitle.text = progressInfo.videoInfo.name
+                progressBar.progress = progressInfo.progress
+                tvProgress.text = progressInfo.progressSize
+                infoLine.text = progressInfo.infoLine
+                moreButton.setOnClickListener {
+                    progressListener.onMenuClicked(
+                        it,
+                        progressInfo.downloadId,
+                        progressInfo.videoInfo.isRegularDownload
+                    )
+                }
 
                 Glide.with(this@ProgressViewHolder.itemView.context).load(thumbnail).fitCenter()
                     .error(placeholder)
                     .placeholder(placeholder)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .apply(RequestOptions().override(size.first / 8, size.second / 8))
-                    .into(this.ivThumbnail)
-
-                executePendingBindings()
+                    .into(ivThumbnail)
             }
         }
 

@@ -22,8 +22,8 @@ import androidx.core.app.ShareCompat
 import androidx.databinding.Observable
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.FragmentTransaction
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.bumptech.glide.Glide
@@ -76,7 +76,7 @@ class WebTabFragment : BaseWebTabFragment() {
     private lateinit var suggestionAdapter: TabSuggestionAdapter
 
     @Inject
-    lateinit var viewModelFactory: ViewModelProvider.Factory
+    lateinit var viewModelFactory: androidx.lifecycle.ViewModelProvider.Factory
 
     @Inject
     lateinit var appUtil: AppUtil
@@ -99,15 +99,75 @@ class WebTabFragment : BaseWebTabFragment() {
 
     private lateinit var currentTabIndexProvider: CurrentTabIndexProvider
 
-    private lateinit var tabViewModel: WebTabViewModel
+    private val tabViewModel: WebTabViewModel by viewModels { viewModelFactory }
 
-    private lateinit var videoDetectionTabViewModel: VideoDetectionTabViewModel
+    private val videoDetectionTabViewModel: VideoDetectionTabViewModel by viewModels { viewModelFactory }
 
     private lateinit var webTab: WebTab
 
     private var videoToast: Toast? = null
 
     private var canGoCounter = 0
+
+    private val tabInputFocusCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val isFocused = tabViewModel.isTabInputFocused.get()
+            dataBinding.etSearch.isFocusable = isFocused
+            dataBinding.etSearch.isFocusableInTouchMode = isFocused
+        }
+    }
+
+    private val tabTextCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val text = tabViewModel.getTabTextInput().get().orEmpty()
+            if (dataBinding.etSearch.text?.toString() != text) {
+                dataBinding.etSearch.setText(text)
+                dataBinding.etSearch.setSelection(text.length)
+            }
+        }
+    }
+
+    private val suggestionsCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            suggestionAdapter.setData(tabViewModel.listTabSuggestions.get() ?: emptyList())
+        }
+    }
+
+    private val progressCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            dataBinding.progressBar.progress = tabViewModel.progress.get()
+        }
+    }
+
+    private val progressVisibilityCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            dataBinding.progressBar.visibility =
+                if (tabViewModel.isShowProgress.get()) View.VISIBLE else View.GONE
+        }
+    }
+
+    private val progressIconCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            dataBinding.ivCloseRefresh.setImageResource(tabViewModel.progressIcon.get())
+        }
+    }
+
+    private val floatingButtonCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            val icon = videoDetectionTabViewModel.getDownloadBtnIcon().get()
+            dataBinding.fab.setImageResource(icon)
+            dataBinding.loadingWavy.visibility =
+                if (icon == R.drawable.invisible_24px) View.VISIBLE else View.GONE
+        }
+    }
+
+    private val loadingsRegularCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) = updateLoadingIndicator()
+    }
+
+    private val loadingsM3u8Callback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) = updateLoadingIndicator()
+    }
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -127,9 +187,6 @@ class WebTabFragment : BaseWebTabFragment() {
         workerEventProvider = mainActivity.mainViewModel.browserServicesProvider!!
         currentTabIndexProvider = mainActivity.mainViewModel.browserServicesProvider!!
 
-        tabViewModel = ViewModelProvider(this, viewModelFactory)[WebTabViewModel::class]
-        videoDetectionTabViewModel =
-            ViewModelProvider(this, viewModelFactory)[VideoDetectionTabViewModel::class]
         videoDetectionTabViewModel.settingsModel = mainActivity.settingsViewModel
         videoDetectionTabViewModel.webTabModel = tabViewModel
 
@@ -149,24 +206,32 @@ class WebTabFragment : BaseWebTabFragment() {
         dataBinding = FragmentWebTabBinding.inflate(inflater, container, false).apply {
             buildWebTabMenu(this.browserMenuButton, false)
 
-            viewModel = tabViewModel
-            browserMenuListener = tabListener
-            settingsViewModel = mainActivity.settingsViewModel
-            videoTabVModel = videoDetectionTabViewModel
-
             etSearch.setAdapter(suggestionAdapter)
+            etSearch.setOnClickListener { tabViewModel.changeTabFocus(true) }
             etSearch.addTextChangedListener(onInputTabChangeListener)
             this.etSearch.imeOptions = EditorInfo.IME_ACTION_DONE
             this.etSearch.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     this.etSearch.clearFocus()
-                    viewModel?.viewModelScope?.launch {
+                    tabViewModel.viewModelScope.launch {
                         delay(400)
                         tabViewModel.loadPage((this@apply.etSearch as EditText).text.toString())
                     }
                     false
                 } else false
             }
+            ivCloseTab.setOnClickListener { tabListener.onTabCloseClicked() }
+            ivGoBack.setOnClickListener { tabListener.onBrowserBackClicked() }
+            ivGoForward.setOnClickListener { tabListener.onBrowserForwardClicked() }
+            ivCloseRefresh.setOnClickListener {
+                if (tabViewModel.isShowProgress.get()) {
+                    tabListener.onBrowserStopClicked()
+                } else {
+                    tabListener.onBrowserReloadClicked()
+                }
+            }
+            browserMenuButton.setOnClickListener { tabListener.onBrowserMenuClicked() }
+            fab.setOnClickListener { videoDetectionTabViewModel.showVideoInfo() }
 
             ivCloseTab.clipToOutline = true
             ivGoForward.clipToOutline = true
@@ -179,6 +244,38 @@ class WebTabFragment : BaseWebTabFragment() {
 
             configureWebView(this)
         }
+
+        tabViewModel.isTabInputFocused.addOnPropertyChangedCallback(tabInputFocusCallback)
+        tabViewModel.getTabTextInput().addOnPropertyChangedCallback(tabTextCallback)
+        tabViewModel.listTabSuggestions.addOnPropertyChangedCallback(suggestionsCallback)
+        tabViewModel.progress.addOnPropertyChangedCallback(progressCallback)
+        tabViewModel.isShowProgress.addOnPropertyChangedCallback(progressVisibilityCallback)
+        tabViewModel.progressIcon.addOnPropertyChangedCallback(progressIconCallback)
+        videoDetectionTabViewModel.getDownloadBtnIcon()
+            .addOnPropertyChangedCallback(floatingButtonCallback)
+        videoDetectionTabViewModel.hasCheckLoadingsRegular()
+            .addOnPropertyChangedCallback(loadingsRegularCallback)
+        videoDetectionTabViewModel.hasCheckLoadingsM3u8()
+            .addOnPropertyChangedCallback(loadingsM3u8Callback)
+        viewLifecycleOwnerLiveData.observe(this) { owner ->
+            owner ?: return@observe
+            owner.lifecycleScope.launch {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    mainActivity.settingsViewModel.uiState.collect { state ->
+                        dataBinding.floatingContainer.visibility =
+                            if (state.isShowVideoActionButton) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+        }
+        tabInputFocusCallback.onPropertyChanged(null, 0)
+        tabTextCallback.onPropertyChanged(null, 0)
+        suggestionsCallback.onPropertyChanged(null, 0)
+        progressCallback.onPropertyChanged(null, 0)
+        progressVisibilityCallback.onPropertyChanged(null, 0)
+        progressIconCallback.onPropertyChanged(null, 0)
+        floatingButtonCallback.onPropertyChanged(null, 0)
+        updateLoadingIndicator()
 
         requireActivity().onBackPressedDispatcher.addCallback(
             viewLifecycleOwner, backPressedCallback
@@ -277,6 +374,18 @@ class WebTabFragment : BaseWebTabFragment() {
 
     override fun onDestroy() {
         AppLogger.d("onDestroy Webview::::::::: ${webTab.getUrl()}")
+        tabViewModel.isTabInputFocused.removeOnPropertyChangedCallback(tabInputFocusCallback)
+        tabViewModel.getTabTextInput().removeOnPropertyChangedCallback(tabTextCallback)
+        tabViewModel.listTabSuggestions.removeOnPropertyChangedCallback(suggestionsCallback)
+        tabViewModel.progress.removeOnPropertyChangedCallback(progressCallback)
+        tabViewModel.isShowProgress.removeOnPropertyChangedCallback(progressVisibilityCallback)
+        tabViewModel.progressIcon.removeOnPropertyChangedCallback(progressIconCallback)
+        videoDetectionTabViewModel.getDownloadBtnIcon()
+            .removeOnPropertyChangedCallback(floatingButtonCallback)
+        videoDetectionTabViewModel.hasCheckLoadingsRegular()
+            .removeOnPropertyChangedCallback(loadingsRegularCallback)
+        videoDetectionTabViewModel.hasCheckLoadingsM3u8()
+            .removeOnPropertyChangedCallback(loadingsM3u8Callback)
         super.onDestroy()
         webTab.getWebView()?.let { destroyWebView(it) }
         tabViewModel.stop()
@@ -303,9 +412,7 @@ class WebTabFragment : BaseWebTabFragment() {
 
         val isDownloadsVisible = isDetectedVideosTabFragmentVisible()
         val isCond = !tabViewModel.isDownloadDialogShown.get() && !isDownloadsVisible
-        if (context != null && mainActivity.settingsViewModel.getVideoAlertState()
-                .get() && isCond
-        ) {
+        if (context != null && mainActivity.settingsViewModel.shouldShowVideoAlert() && isCond) {
             lifecycleScope.launch(Dispatchers.Main) {
                 showAlertVideoFound()
             }
@@ -433,7 +540,7 @@ class WebTabFragment : BaseWebTabFragment() {
             cacheMode = WebSettings.LOAD_NO_CACHE
             javaScriptCanOpenWindowsAutomatically = true
             mediaPlaybackRequiresUserGesture = false
-            if (mainActivity.settingsViewModel.isDesktopMode.get()) {
+            if (mainActivity.settingsViewModel.isDesktopModeEnabled()) {
                 userAgentString = BrowserFragment.DESKTOP_USER_AGENT
             }
         }
@@ -581,7 +688,7 @@ class WebTabFragment : BaseWebTabFragment() {
             if (url?.contains("m.facebook") == true) {
                 url = url.replace("m.facebook", "www.facebook")
                 urlWasChange = true
-                val isDesktop = mainActivity.settingsViewModel.isDesktopMode.get()
+                val isDesktop = mainActivity.settingsViewModel.isDesktopModeEnabled()
                 if (!isDesktop) {
                     mainActivity.settingsViewModel.setIsDesktopMode(true)
                 }
@@ -740,6 +847,17 @@ class WebTabFragment : BaseWebTabFragment() {
                 videoToast?.show()
             }, 1)
         }
+    }
+
+    private fun updateLoadingIndicator() {
+        dataBinding.loadingIndicatorContainer.visibility =
+            if (videoDetectionTabViewModel.hasCheckLoadingsM3u8().get()
+                || videoDetectionTabViewModel.hasCheckLoadingsRegular().get()
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
     }
 
     private fun destroyWebView(webView: WebView) {

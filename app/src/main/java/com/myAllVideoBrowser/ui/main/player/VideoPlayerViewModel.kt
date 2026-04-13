@@ -1,23 +1,41 @@
 package com.myAllVideoBrowser.ui.main.player
 
 import android.net.Uri
-import androidx.databinding.ObservableField
 import com.myAllVideoBrowser.ui.main.base.BaseViewModel
-import com.myAllVideoBrowser.util.SingleLiveEvent
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import javax.inject.Inject
 
 class VideoPlayerViewModel @Inject constructor() : BaseViewModel() {
 
-    val videoName = ObservableField("")
-    val videoUrl = ObservableField(Uri.EMPTY)
-    val videoHeaders = ObservableField(emptyMap<String, String>())
+    var videoName: String = ""
+        private set
 
-    val stopPlayerEvent = SingleLiveEvent<Void?>()
+    var videoUrl: Uri = Uri.EMPTY
+        private set
+
+    var videoHeaders: Map<String, String> = emptyMap()
+        private set
+
+    private val _stopPlayerEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val stopPlayerEvent = _stopPlayerEvent.asSharedFlow()
+
+    fun setVideoName(value: String) {
+        videoName = value
+    }
+
+    fun setVideoUrl(value: Uri) {
+        videoUrl = value
+    }
+
+    fun setVideoHeaders(value: Map<String, String>) {
+        videoHeaders = value
+    }
 
     override fun start() {
     }
 
     override fun stop() {
-        stopPlayerEvent.call()
+        _stopPlayerEvent.tryEmit(Unit)
     }
 }

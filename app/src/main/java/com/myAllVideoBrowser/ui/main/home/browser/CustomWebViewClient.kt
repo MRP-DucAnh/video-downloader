@@ -115,9 +115,9 @@ class CustomWebViewClient(
 
         val url = request.url.toString()
 
-        val isCheckM3u8 = settingsModel.isCheckIfEveryRequestOnM3u8.get()
-        val isCheckOnMp4 = settingsModel.getIsCheckEveryRequestOnMp4Video().get()
-        val isCheckOnAudio = settingsModel.isCheckOnAudio.get()
+        val isCheckM3u8 = settingsModel.isCheckEveryRequestOnM3u8Enabled()
+        val isCheckOnMp4 = settingsModel.isCheckEveryRequestOnMp4VideoEnabled()
+        val isCheckOnAudio = settingsModel.isCheckOnAudioEnabled()
 
         if (isCheckOnMp4 || isCheckM3u8 || isCheckOnAudio) {
             val requestWithCookies = request.let { resourceRequest ->
