@@ -1,0 +1,92 @@
+# Gradle files
+.gradle/
+.gradle-user-home/
+.android-user-home/
+gradle-app.setting
+/gradlew
+/gradlew.bat
+/gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration file (sdk path, etc)
+local.properties
+
+# Log/OS Files
+*.log
+
+# Android Studio generated files and folders
+.cxx/
+.idea/
+*.iml
+.vscode/
+.cache/
+.cproject/
+.classpath
+.project
+.settings/
+bin/
+gen/
+out/
+build/
+app/build/
+app/release/
+captures/
+.externalNativeBuild/
+
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+*/build/
+*/bin/
+*/gen/
+*/out/
+*/generated/
+
+# Navigation editor
+.navigation/
+
+# Keystore files (important for security)
+*.jks
+*.keystore
+*.key
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Fastlane (nếu dùng)
+fastlane/README.md
+screenshots/
+images/
+
+# GitHub specific (tùy chọn)
+.github/
+.gitlab-ci.yml
+
+# Environment files
+.env
+.env.local
+
+# Test outputs
+/test-output/
+*.test
+
+# Backup files
+*.bak
+*.tmp
+*.swp
+*~
+
+# Python (nếu có script)
+__pycache__/
+*.py[cod]
